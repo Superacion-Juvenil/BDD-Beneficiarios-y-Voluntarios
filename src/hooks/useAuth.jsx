@@ -1,6 +1,7 @@
 import { useState, useEffect, createContext, useContext } from 'react';
 import { supabase } from '../lib/supabase';
 import { internalEmailForCURP, LEGACY_INTERNAL_EMAIL_DOMAIN } from '../lib/internalEmail';
+import { limpiarDestino } from '../lib/destinoPendiente';
 
 const AuthContext = createContext(null);
 
@@ -128,6 +129,7 @@ export function AuthProvider({ children }) {
   }
 
   async function logout() {
+    limpiarDestino();
     await supabase.auth.signOut();
   }
 

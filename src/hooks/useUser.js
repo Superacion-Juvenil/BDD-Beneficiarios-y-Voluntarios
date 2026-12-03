@@ -6,15 +6,31 @@ function withUid(row) {
   return { uid: row.id, ...row };
 }
 
+/** Cuántas respuestas anteriores se conservan por evaluación. */
+const MAX_HISTORIAL = 10;
+
 /**
  * Entrada que se guarda en profiles.evaluaciones para una evaluación.
+ *
  * `clave` es la clave de seguimiento vigente al momento de responder: se
  * congela aquí para que la respuesta siga identificable aunque la persona
  * cambie de programa después.
+ *
+ * Si ya existía una respuesta, la anterior no se borra: pasa a `historial`,
+ * de la más vieja a la más reciente. Vale la última respuesta; el historial
+ * queda como respaldo de lo que la persona había contestado antes.
  */
-function entradaEvaluacion(answers, clave) {
+function entradaEvaluacion(answers, clave, anterior) {
   const entrada = { completedAt: new Date().toISOString(), answers };
   if (clave) entrada.clave = clave;
+
+  const previas = Array.isArray(anterior?.historial) ? anterior.historial : [];
+  if (anterior?.completedAt) {
+    const { historial: _descartado, ...respuestaAnterior } = anterior;
+    entrada.historial = [...previas, respuestaAnterior].slice(-MAX_HISTORIAL);
+  } else if (previas.length) {
+    entrada.historial = previas.slice(-MAX_HISTORIAL);
+  }
   return entrada;
 }
 
@@ -59,7 +75,7 @@ export function useUser(uid) {
     const current = (userData?.evaluaciones) || {};
     const updated = {
       ...current,
-      [evalId]: entradaEvaluacion(answers, clave),
+      [evalId]: entradaEvaluacion(answers, clave, current[evalId]),
     };
     const patch = { evaluaciones: updated, updatedAt: new Date().toISOString() };
     const { error: err } = await supabase
@@ -121,9 +137,10 @@ export async function createUserDocument(uid, data) {
  * Devuelve el objeto `evaluaciones` actualizado para refrescar la vista.
  */
 export async function saveEvaluacionDeUsuario(uid, evalId, answers, clave, evaluacionesActuales) {
+  const actuales = evaluacionesActuales || {};
   const updated = {
-    ...(evaluacionesActuales || {}),
-    [evalId]: entradaEvaluacion(answers, clave),
+    ...actuales,
+    [evalId]: entradaEvaluacion(answers, clave, actuales[evalId]),
   };
   const { error } = await supabase
     .from('profiles')

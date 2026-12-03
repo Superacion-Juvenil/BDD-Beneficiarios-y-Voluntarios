@@ -22,6 +22,28 @@ export const CATEGORIAS = {
   graduacion: { label: 'Graduados',              color: '#b91c1c', bg: '#fef2f2', icon: '🎓' },
 };
 
+/**
+ * Categorías abiertas a los participantes en este momento.
+ *
+ * El catálogo de 15 evaluaciones sigue completo: el administrador lo ve
+ * entero en /admin/evaluaciones y los reportes siguen contando todo. Esto
+ * sólo decide qué ve el participante en su lista y a qué puede entrar por
+ * link directo, para no confundirlo con cuestionarios que no toca responder
+ * ahora.
+ *
+ * `servicio` está abierta junto con `cierre` porque la E4A es el cierre de
+ * ciclo de los servidores y voluntarios; sin ella no verían nada.
+ *
+ * Para volver a abrir todo, deja el arreglo vacío.
+ */
+export const CATEGORIAS_ABIERTAS = ['cierre', 'servicio'];
+
+/** ¿El participante puede ver esta evaluación hoy? */
+export function categoriaAbierta(ev) {
+  if (!CATEGORIAS_ABIERTAS.length) return true;
+  return CATEGORIAS_ABIERTAS.includes(ev?.category);
+}
+
 /** Niveles y los programas que caen en cada uno. */
 export const NIVELES = {
   secundaria:     { label: 'Secundaria',     programas: ['Essencia', 'Escudería Real'] },
@@ -1105,10 +1127,13 @@ function aplica(ev, user, { incluirCoordinador = false } = {}) {
   return true;
 }
 
-/** Evaluaciones que el propio participante responde. */
+/**
+ * Evaluaciones que el propio participante responde y que están abiertas hoy.
+ * Las cerradas siguen en el catálogo, pero él no las ve.
+ */
 export function evaluacionesParaUsuario(user) {
   if (!user) return [];
-  return EVALUACIONES.filter(ev => aplica(ev, user));
+  return EVALUACIONES.filter(ev => categoriaAbierta(ev) && aplica(ev, user));
 }
 
 /** Evaluaciones que el coordinador/admin llena sobre un participante. */

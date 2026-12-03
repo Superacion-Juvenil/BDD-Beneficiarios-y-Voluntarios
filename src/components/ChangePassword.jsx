@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { validatePassword } from '../lib/validators';
+import { destinoPendiente } from '../lib/destinoPendiente';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
 import { Field, Input } from './ui/Field';
@@ -36,7 +37,9 @@ export function ChangePassword() {
   }
 
   function goHome() {
-    navigate(isAdmin ? '/admin' : '/dashboard', { replace: true });
+    // Si llegó aquí desde el link directo de una encuesta, regresa a ella.
+    const destino = destinoPendiente();
+    navigate(destino || (isAdmin ? '/admin' : '/dashboard'), { replace: true });
   }
 
   return (
