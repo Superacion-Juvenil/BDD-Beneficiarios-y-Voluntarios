@@ -1,6 +1,9 @@
 import * as XLSX from 'xlsx';
 import { calcAge, isMinor, formatFechaNac } from './curp';
-import { AREAS_HABILIDADES, NIVELES, ESCALAS } from '../evaluaciones';
+import {
+  AREAS_HABILIDADES, NIVELES, ESCALAS, getEvaluacion, todasLasEvaluaciones,
+} from '../evaluaciones';
+import { claveSeguimiento } from './claveSeguimiento';
 import {
   analizarUsuario, resumenPorArea, interpretarArea, fortalezasYRetos,
   conteoEtapas, ORDEN_ETAPAS, nivelDeDominio, lecturaCambio,
@@ -619,4 +622,144 @@ export function reporteEvaluaciones(users) {
   hojaServidores(wb, analisis);
 
   download(wb, `Evaluaciones_avance_${today()}.xlsx`);
+}
+
+
+/* ───────────────────────────── Encuesta individual ─────────────────────────────
+ *
+ * Exportación de UNA evaluación: una fila por persona y una columna por
+ * respuesta, más la lista de quienes faltan. Es lo que descarga el panel de
+ * administración desde la pestaña "Respuestas por encuesta".
+ */
+
+/** A quién le toca una evaluación, opcionalmente acotado a un programa. */
+export function destinatariosDeEncuesta(users, evalId, programa = '') {
+  return (users || []).filter(u => {
+    if (programa && (u.programa || '') !== programa) return false;
+    return todasLasEvaluaciones(u).some(e => e.id === evalId);
+  });
+}
+
+/** Una columna por respuesta: los grids se abren en un renglón cada uno. */
+function columnasDeEvaluacion(ev) {
+  const cols = [];
+  for (const q of ev.questions) {
+    if (q.type === 'grid') {
+      for (const row of q.rows) {
+        cols.push({ header: `${q.question} — ${row.text}`, q, row });
+      }
+    } else {
+      cols.push({ header: q.question, q, row: null });
+    }
+  }
+  return cols;
+}
+
+/**
+ * Valor de una celda. Las escalas salen como número para poder promediarlas
+ * en Excel; la hoja "Escalas" dice qué significa cada número.
+ */
+function valorCelda(col, answers) {
+  const bruto = col.row
+    ? (answers[col.q.id] || {})[col.row.id]
+    : answers[col.q.id];
+  if (bruto === null || bruto === undefined || bruto === '') return '';
+  if (Array.isArray(bruto)) return bruto.join(' | ');
+  return bruto;
+}
+
+const IDENTIDAD = ['Clave de seguimiento', 'Nombre', 'CURP', 'Programa', 'Tipo', 'Distrito', 'Fecha de respuesta'];
+
+function filaIdentidad(u, resp) {
+  return [
+    resp?.clave || claveSeguimiento(u),
+    fullName(u),
+    u.curp || '',
+    u.programa || '',
+    u.tipoParticipante || '',
+    u.municipio || '',
+    resp?.completedAt ? resp.completedAt.slice(0, 10) : '',
+  ];
+}
+
+/** Filas de respuestas: encabezados + una fila por persona que ya respondió. */
+export function filasDeEncuesta(users, evalId, programa = '') {
+  const ev = getEvaluacion(evalId);
+  if (!ev) return { headers: [], rows: [], ev: null };
+  const cols = columnasDeEvaluacion(ev);
+  const headers = [...IDENTIDAD, ...cols.map(c => c.header)];
+  const rows = destinatariosDeEncuesta(users, evalId, programa)
+    .map(u => ({ u, resp: (u.evaluaciones || {})[evalId] }))
+    .filter(({ resp }) => resp?.completedAt)
+    .sort((a, b) => (a.resp.completedAt < b.resp.completedAt ? -1 : 1))
+    .map(({ u, resp }) => [
+      ...filaIdentidad(u, resp),
+      ...cols.map(c => valorCelda(c, resp.answers || {})),
+    ]);
+  return { headers, rows, ev };
+}
+
+function hojaEscalas(ev) {
+  const usadas = [...new Set(ev.questions
+    .filter(q => q.type === 'scale' || q.type === 'grid')
+    .map(q => q.escala)
+    .filter(Boolean))];
+  const rows = [];
+  for (const nombre of usadas) {
+    const esc = ESCALAS[nombre];
+    if (!esc) continue;
+    for (let v = esc.min; v <= esc.max; v++) {
+      rows.push([nombre, v, esc.labels ? (esc.labels[v - esc.min] || '') : '']);
+    }
+  }
+  return sheetFromRows(['Escala', 'Valor', 'Significado'], rows, [18, 8, 46]);
+}
+
+function nombreArchivo(ev, programa) {
+  const base = (ev.codigo || ev.id).replace(/[^A-Za-z0-9_-]/g, '');
+  const prog = programa ? `_${programa.replace(/[^A-Za-z0-9]/g, '')}` : '';
+  return `${base}${prog}_${today()}`;
+}
+
+/** Excel de una encuesta: respuestas, pendientes y significado de las escalas. */
+export function reporteEncuesta(users, evalId, programa = '') {
+  const { headers, rows, ev } = filasDeEncuesta(users, evalId, programa);
+  if (!ev) return;
+
+  const wb = XLSX.utils.book_new();
+  const anchos = [...IDENTIDAD.map(() => 18), ...headers.slice(IDENTIDAD.length).map(() => 26)];
+  addSheet(wb, 'Respuestas', sheetFromRows(headers, rows, anchos));
+
+  const pendientes = destinatariosDeEncuesta(users, evalId, programa)
+    .filter(u => !(u.evaluaciones || {})[evalId]?.completedAt)
+    .map(u => [claveSeguimiento(u), fullName(u), u.curp || '', u.programa || '', u.tipoParticipante || '', u.correo || '']);
+  addSheet(wb, 'Pendientes', sheetFromRows(
+    ['Clave de seguimiento', 'Nombre', 'CURP', 'Programa', 'Tipo', 'Correo'],
+    pendientes, [22, 30, 20, 14, 14, 28],
+  ));
+
+  addSheet(wb, 'Escalas', hojaEscalas(ev));
+  download(wb, `${nombreArchivo(ev, programa)}.xlsx`);
+}
+
+function celdaCSV(v) {
+  const texto = v === null || v === undefined ? '' : String(v);
+  return /[",\n\r;]/.test(texto) ? `"${texto.replace(/"/g, '""')}"` : texto;
+}
+
+/** CSV de las respuestas de una encuesta (mismas columnas que la hoja Excel). */
+export function csvEncuesta(users, evalId, programa = '') {
+  const { headers, rows, ev } = filasDeEncuesta(users, evalId, programa);
+  if (!ev) return;
+  const texto = [headers, ...rows].map(f => f.map(celdaCSV).join(',')).join('\r\n');
+  // BOM para que Excel en Windows reconozca los acentos.
+  const blob = new Blob(['\uFEFF' + texto], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${nombreArchivo(ev, programa)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }

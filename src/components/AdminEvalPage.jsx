@@ -2,11 +2,13 @@ import { useState } from 'react';
 import { AdminLayout } from './AdminLayout';
 import { AdminEvalSummary } from './AdminEvalSummary';
 import { AdminEvalPreview } from './AdminEvalPreview';
+import { AdminEvalTabla } from './AdminEvalTabla';
 
 const BRAND_COLOR = '#1A56A4';
 
 const TABS = [
   { id: 'resumen', label: 'Avance de participantes' },
+  { id: 'tabla',   label: 'Respuestas por encuesta' },
   { id: 'preview', label: 'Vista previa de los cuestionarios' },
 ];
 
@@ -41,7 +43,9 @@ export function AdminEvalPage() {
         ))}
       </div>
 
-      {tab === 'resumen' ? <AdminEvalSummary /> : <AdminEvalPreview />}
+      {tab === 'resumen' && <AdminEvalSummary />}
+      {tab === 'tabla'   && <AdminEvalTabla />}
+      {tab === 'preview' && <AdminEvalPreview />}
     </AdminLayout>
   );
 }

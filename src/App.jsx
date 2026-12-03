@@ -11,8 +11,10 @@ import { AdminStats } from './components/AdminStats';
 import { AdminReports } from './components/AdminReports';
 import { AdminEvalPage } from './components/AdminEvalPage';
 import { AdminEventosSection } from './components/AdminEventosSection';
+import { EncuestaDirecta } from './components/EncuestaDirecta';
 import { Spinner } from './components/ui/Spinner';
 import { runMigrations } from './lib/migrations';
+import { destinoPendiente } from './lib/destinoPendiente';
 
 function ProtectedRoute({ children, adminOnly = false }) {
   const { user, isAdmin, mustChangePassword, loading } = useAuth();
@@ -23,10 +25,19 @@ function ProtectedRoute({ children, adminOnly = false }) {
   return children;
 }
 
-function AdminRedirect() {
+/**
+ * A dónde va alguien que ya tiene sesión: a la encuesta que estaba abriendo,
+ * si llegó por un link directo, y si no a su pantalla de siempre.
+ *
+ * Sólo consulta el destino; lo borra la pantalla que lo recibe. El login con
+ * código (OTP) y el enlace mágico del administrador regresan a "/", así que
+ * esta misma pantalla cubre los dos caminos de entrada.
+ */
+function RedirigirTrasLogin() {
   const { isAdmin, loading } = useAuth();
   if (loading) return <Spinner />;
-  return <Navigate to={isAdmin ? '/admin' : '/dashboard'} replace />;
+  const destino = destinoPendiente();
+  return <Navigate to={destino || (isAdmin ? '/admin' : '/dashboard')} replace />;
 }
 
 function AppRoutes() {
@@ -39,12 +50,15 @@ function AppRoutes() {
   if (loading) return <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Spinner /></div>;
   return (
     <Routes>
-      <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
+      <Route path="/login" element={user ? <RedirigirTrasLogin /> : <Login />} />
       <Route path="/cambiar-password" element={<ChangePassword />} />
-      <Route path="/" element={<AdminRedirect />} />
+      <Route path="/" element={<RedirigirTrasLogin />} />
       <Route path="/dashboard" element={
         <ProtectedRoute><Dashboard /></ProtectedRoute>
       } />
+      {/* Link directo a una encuesta. Resuelve por sí misma el login,
+          el cambio de contraseña y a quién le toca responderla. */}
+      <Route path="/evaluaciones/:slug" element={<EncuestaDirecta />} />
       <Route path="/admin" element={
         <ProtectedRoute adminOnly><AdminPanel /></ProtectedRoute>
       } />

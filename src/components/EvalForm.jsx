@@ -2,6 +2,8 @@ import { useState, useRef, useEffect } from 'react';
 import { EVALUACIONES, CATEGORIAS, ESCALAS, totalCampos } from '../evaluaciones';
 import { claveSeguimiento, faltaParaClave } from '../lib/claveSeguimiento';
 import { Button } from './ui/Button';
+import { guardarBorrador, leerBorrador, borrarBorrador } from '../lib/borradorEval';
+import { AvisoPrivacidad } from './AvisoPrivacidad';
 
 const BRAND_COLOR = '#1A56A4';
 const BRAND_BG = '#E8F0FB';
@@ -366,13 +368,35 @@ export function EvalForm({ evalId, userData, sujeto, onSave, onBack, preview = f
   const clave = preview ? '' : claveSeguimiento(persona);
   const falta = preview ? '' : faltaParaClave(persona);
 
-  const [answers, setAnswers] = useState(existing?.answers || {});
+  // Identificador interno (UUID) con el que se guarda el borrador local.
+  const uid = preview ? null : (userData?.id || userData?.uid || null);
+
+  // Borrador de un envío que no llegó al servidor. Sólo cuenta si es más
+  // reciente que la respuesta ya guardada; si no, lo que vale es el servidor.
+  const [borrador] = useState(() => {
+    const b = leerBorrador(uid, evalId);
+    if (!b) return null;
+    if (existing?.completedAt && !(new Date(b.guardadoEn) > new Date(existing.completedAt))) return null;
+    return b;
+  });
+
+  const [answers, setAnswers] = useState(borrador?.answers || existing?.answers || {});
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [errorQid, setErrorQid] = useState(null);
   const [errorRows, setErrorRows] = useState(null);
+  const [envioFallido, setEnvioFallido] = useState(false);
+  const [borradorAvisado, setBorradorAvisado] = useState(Boolean(borrador));
   const [toast, setToast] = useState('');
   const questionRefs = useRef({});
+
+  // Cada cambio deja copia local, para que un corte de conexión al enviar no
+  // borre lo que la persona ya contestó.
+  useEffect(() => {
+    if (preview || !uid) return;
+    if (Object.keys(answers).length === 0) return;
+    guardarBorrador(uid, evalId, answers);
+  }, [answers, uid, evalId, preview]);
 
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'smooth' }); }, []);
 
@@ -410,14 +434,21 @@ export function EvalForm({ evalId, userData, sujeto, onSave, onBack, preview = f
     setErrorRows(null);
     setSaving(true);
     try {
+      // El éxito sólo se anuncia después de que el servidor confirma: si
+      // onSave lanza, no se muestra ningún mensaje de guardado.
       await onSave(evalId, answers, clave);
+      borrarBorrador(uid, evalId);
+      setEnvioFallido(false);
+      setBorradorAvisado(false);
       setToast('✓ Evaluación guardada. ¡Gracias por tu tiempo!');
       setTimeout(() => {
         setToast('');
         onBack();
       }, 1800);
     } catch (e) {
-      setErrorMsg(e.message || 'Error al guardar.');
+      guardarBorrador(uid, evalId, answers);
+      setEnvioFallido(true);
+      setErrorMsg(e?.message || 'No se pudo enviar.');
     } finally {
       setSaving(false);
     }
@@ -506,12 +537,55 @@ export function EvalForm({ evalId, userData, sujeto, onSave, onBack, preview = f
         )}
       </div>
 
+      <AvisoPrivacidad />
+
+      {borradorAvisado && !envioFallido && (
+        <div style={{
+          background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '8px',
+          padding: '10px 14px', marginBottom: '12px',
+          display: 'flex', alignItems: 'flex-start', gap: '10px',
+          fontSize: '0.83rem', color: '#1E40AF',
+        }}>
+          <span aria-hidden="true">💾</span>
+          <span style={{ flex: 1 }}>
+            Recuperamos las respuestas que habías contestado en este dispositivo y que
+            no alcanzaron a enviarse. Revísalas y toca <strong>Guardar evaluación</strong> para enviarlas.
+          </span>
+          <button
+            type="button"
+            onClick={() => setBorradorAvisado(false)}
+            aria-label="Ocultar aviso"
+            style={{ background: 'none', border: 'none', color: '#1E40AF', cursor: 'pointer', fontSize: '1rem', lineHeight: 1, padding: 0 }}
+          >×</button>
+        </div>
+      )}
+
       {errorMsg && (
         <div style={{ marginBottom: '12px' }}>
           <div role="alert" style={{
             background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '8px',
-            padding: '10px 14px', color: '#DC2626', fontSize: '0.85rem',
-          }}>{errorMsg}</div>
+            padding: '12px 14px', color: '#991B1B', fontSize: '0.85rem',
+          }}>
+            {envioFallido ? (
+              <>
+                <strong style={{ display: 'block', marginBottom: '4px' }}>
+                  No se pudo enviar tu evaluación.
+                </strong>
+                <span>
+                  Tus respuestas quedaron guardadas en este dispositivo, así que no se
+                  perdieron. Revisa tu conexión y vuelve a intentarlo.
+                </span>
+                <div style={{ marginTop: '10px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <Button onClick={handleSave} disabled={saving}>
+                    {saving ? 'Reintentando…' : 'Reintentar envío'}
+                  </Button>
+                  <span style={{ color: '#B91C1C', fontSize: '0.76rem' }}>
+                    Detalle técnico: {errorMsg}
+                  </span>
+                </div>
+              </>
+            ) : errorMsg}
+          </div>
         </div>
       )}
 

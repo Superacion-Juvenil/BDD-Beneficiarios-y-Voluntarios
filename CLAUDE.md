@@ -24,6 +24,10 @@ npm run build          # build de producción (output → dist/)
 npm run preview        # servir el build localmente
 npm run migrate:dry    # importar Excel sin escribir
 npm run migrate        # importar Excel a Supabase
+
+# prueba de navegador (necesita el dev server del harness en el puerto 4321)
+npx vite --config test-harness/vite.config.js &
+node test-harness/prueba.mjs
 ```
 
 ## Estructura
@@ -45,12 +49,17 @@ src/
     ├── curp.js            # parser CURP + cálculo de edad
     ├── internalEmail.js   # dominio del correo interno derivado del CURP
     ├── claveSeguimiento.js # clave de seguimiento = 4 chars del CURP + programa
+    ├── encuestasDirectas.js # slug público → id de evaluación (links directos)
+    ├── destinoPendiente.js # ruta a la que volver después del login
+    ├── borradorEval.js     # borrador local de una evaluación sin enviar
+    ├── municipios.js       # catálogo de municipios
     ├── evalStats.js       # análisis de avance por área (puro, sin Supabase ni Excel)
     ├── reports.js         # generación de los Excel descargables
     ├── migrations.js      # migraciones de datos, versionadas en localStorage
     └── validators.js      # validaciones de inputs
 scripts/migrate.js         # importación masiva desde Excel
 supabase/schema.sql        # tabla profiles + RLS + trigger
+test-harness/              # prueba de navegador con un doble de Supabase
 ```
 
 ## Convenciones
@@ -73,6 +82,11 @@ supabase/schema.sql        # tabla profiles + RLS + trigger
 - La clave de seguimiento la asigna la plataforma (`src/lib/claveSeguimiento.js`): 4 primeros caracteres del CURP + `-` + programa. Se congela dentro de cada respuesta (`evaluaciones[evalId].clave`) para que siga siendo válida aunque la persona cambie de programa.
 - Las respuestas guardadas bajo ids de evaluaciones que ya no están en el catálogo aparecen como "Histórico" en la ficha del usuario. Las 6 evaluaciones anteriores a noviembre de 2026 se eliminan con la migración v3 de `migrations.js`.
 - El avance se mide sobre el bloque de habilidades: las 12 áreas de `AREAS_HABILIDADES` se derivan de la **posición** del renglón (`f3` y `s3` → la 3ª área), así que agregar o reordenar renglones de ese bloque cambia la medición. `evalStats.js` documenta los cortes de dominio y de cambio, y marca como muestra insuficiente cualquier corte con menos de `N_MINIMO` casos: son datos autoinformados sin prueba estadística, y el reporte lo dice explícitamente.
+- **Links directos a una encuesta:** la ruta `/evaluaciones/<slug>` abre una evaluación sin pasar por el tablero. El mapa slug → evaluación vive en `src/lib/encuestasDirectas.js` (hoy `soft-skills-su` → `e2-universitarios`). Sólo viaja el slug en la URL: **nunca el CURP ni datos personales**. Si no hay sesión, `destinoPendiente.js` guarda la ruta en sessionStorage, manda al login y la devuelve después de entrar y del cambio de contraseña obligatorio; sólo acepta rutas internas (descarta `//otro-sitio`) y caduca a los 30 min. Quien entra pero no recibe esa evaluación ve un mensaje que explica para quién es.
+- **Las respuestas no se pierden:** `borradorEval.js` guarda en `localStorage` lo contestado en cada cambio. El éxito se anuncia sólo cuando el servidor confirma; si falla, el borrador queda y se ofrece reintentar. Al volver a abrir la encuesta se recupera el borrador si es más reciente que la respuesta guardada, y se borra al confirmar el envío.
+- **Responder dos veces no borra nada:** `entradaEvaluacion` (en `hooks/useUser.js`) mueve la respuesta previa a `evaluaciones[evalId].historial`, de la más vieja a la más reciente, hasta `MAX_HISTORIAL` (10). Vale la última; el historial es respaldo.
+- Cada evaluación abre con un aviso de privacidad breve (`components/AvisoPrivacidad.jsx`): para qué se usan las respuestas y quién las ve.
+- El panel de administración tiene tres pestañas en `/admin/evaluaciones`: avance general, **respuestas por encuesta** (filtro por programa, contador de quién respondió y quién falta, descarga Excel/CSV y el link para compartir) y vista previa en blanco. La descarga vive en `reports.js` (`reporteEncuesta`, `csvEncuesta`): una fila por persona y una columna por respuesta, más las hojas de pendientes y de significado de las escalas.
 - El esquema SQL define un trigger `trg_enforce_profile_safe_update` que impide que un usuario no-admin modifique campos sensibles aunque la RLS le permita actualizar su fila: identidad (`id`, `curp`, `fechaNacimiento`, `sexo`, `createdAt`) y `status`. El participante **sí** elige su `tipoParticipante`, `programa` y `distrito`. Si se cambia esa lista, actualizar también `PROTECTED_FIELDS` en `ProgramaTab.jsx`.
 
 ## Documentación
