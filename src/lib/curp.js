@@ -67,7 +67,11 @@ export const CURP_REGEX = /^[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]\d$/;
 
 export function validateCURP(curp) {
   if (!curp) return 'El CURP es requerido';
-  if (curp.length !== 18) return 'El CURP debe tener 18 caracteres';
-  if (!CURP_REGEX.test(curp.toUpperCase())) return 'Formato de CURP inválido';
+  if (curp.length !== 18) {
+    return `El CURP tiene 18 caracteres y llevas ${curp.length}. Revisa que esté completo.`;
+  }
+  if (!CURP_REGEX.test(curp.toUpperCase())) {
+    return 'El CURP no está bien escrito. Revisa letra por letra; se ve así: GARC850101HDFRZN09';
+  }
   return null;
 }

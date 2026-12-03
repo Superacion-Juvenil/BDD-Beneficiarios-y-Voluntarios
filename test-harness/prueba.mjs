@@ -243,6 +243,29 @@ const browser = await chromium.launch();
   await ctx.close();
 }
 
+/* ───────── 8. Un CURP mal escrito también lleva al registro ───────── */
+{
+  const { ctx, page } = await nuevaPagina(browser, { sesionInicial: false });
+  await page.goto(`${BASE}/login`);
+  await page.waitForSelector('input[placeholder="Ej. GARC850101HDFRZN09"]', { timeout: 15000 });
+  await page.fill('input[type=password]', 'loquesea');
+
+  // Nunca sale del navegador: lo detiene la validación de formato.
+  for (const malo of ['ABC123', 'PRUE000101H', 'PRUE00010199999999']) {
+    await page.fill('input[placeholder="Ej. GARC850101HDFRZN09"]', malo);
+    await page.click('button[type=submit]');
+    await page.waitForTimeout(300);
+  }
+
+  const texto = await page.innerText('body');
+  check('Explica qué está mal con el CURP',
+    texto.includes('bien escrito') || texto.includes('Revisa que esté completo'));
+  check('Tres CURP mal escritos también ofrecen el registro',
+    await page.isVisible('text=¿Todavía no tienes cuenta?'));
+  await page.screenshot({ path: `${OUT}/09-curp-invalido.png` });
+  await ctx.close();
+}
+
 await browser.close();
 const fallos = resultados.filter(r => !r.ok);
 console.log(`\n${resultados.length - fallos.length}/${resultados.length} pruebas pasaron`);

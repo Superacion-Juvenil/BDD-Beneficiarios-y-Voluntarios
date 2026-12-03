@@ -33,6 +33,21 @@ function describeMagicLinkError(err) {
   return 'No se pudo enviar el enlace' + (err?.message ? `: ${err.message}` : '.');
 }
 
+/**
+ * Tiempo máximo que esperamos al servidor antes de devolverle el control a la
+ * persona. Sin esto, una llamada que nunca responde deja el botón en
+ * "Ingresando…" para siempre: no hay error que leer ni forma de reintentar.
+ */
+const TIEMPO_MAXIMO_MS = 20000;
+
+function conLimiteDeTiempo(promesa, ms = TIEMPO_MAXIMO_MS) {
+  let reloj;
+  const limite = new Promise((_, rechazar) => {
+    reloj = setTimeout(() => rechazar(new Error('TIEMPO_AGOTADO')), ms);
+  });
+  return Promise.race([promesa, limite]).finally(() => clearTimeout(reloj));
+}
+
 export function Login() {
   const { loginWithCURP, loginAdminWithMagicLink, requestCURPOTP, verifyOTP } = useAuth();
 
@@ -71,10 +86,12 @@ export function Login() {
     if (!adminEmail.trim()) { setError('Ingresa tu correo.'); return; }
     setLoading(true);
     try {
-      await loginAdminWithMagicLink(adminEmail.trim());
+      await conLimiteDeTiempo(loginAdminWithMagicLink(adminEmail.trim()));
       setAdminPhase('sent');
     } catch (err) {
-      setError(describeMagicLinkError(err));
+      setError(err?.message === 'TIEMPO_AGOTADO'
+        ? 'El servidor no respondió. Revisa tu conexión y vuelve a intentarlo.'
+        : describeMagicLinkError(err));
     } finally {
       setLoading(false);
     }
@@ -84,17 +101,20 @@ export function Login() {
     e.preventDefault();
     setError('');
     const curpError = validateCURP(curp);
-    if (curpError) { setError(curpError); return; }
+    if (curpError) { setError(curpError); setIntentosFallidos(n => n + 1); return; }
     if (!password) { setError('Ingresa tu contraseña.'); return; }
     setLoading(true);
     try {
-      await loginWithCURP(curp, password);
+      await conLimiteDeTiempo(loginWithCURP(curp, password));
     } catch (err) {
       const msg = (err?.message || '').toLowerCase();
       // Un problema de red no dice nada sobre si la cuenta existe.
       const esRed = msg.includes('failed to fetch') || msg.includes('networkerror');
-      if (!esRed) setIntentosFallidos(n => n + 1);
-      if (msg.includes('invalid login credentials') || msg.includes('invalid credentials') || msg.includes('email not confirmed')) {
+      const seColgo = err?.message === 'TIEMPO_AGOTADO';
+      if (!esRed && !seColgo) setIntentosFallidos(n => n + 1);
+      if (seColgo) {
+        setError('El servidor no respondió. Revisa tu conexión y vuelve a intentarlo.');
+      } else if (msg.includes('invalid login credentials') || msg.includes('invalid credentials') || msg.includes('email not confirmed')) {
         setError('CURP o contraseña incorrectos.');
       } else if (msg.includes('too many requests') || msg.includes('rate limit')) {
         setError('Demasiados intentos. Espera unos minutos e intenta de nuevo.');
@@ -110,14 +130,16 @@ export function Login() {
     e.preventDefault();
     setError('');
     const curpError = validateCURP(curp);
-    if (curpError) { setError(curpError); return; }
+    if (curpError) { setError(curpError); setIntentosFallidos(n => n + 1); return; }
     setLoading(true);
     try {
-      const email = await requestCURPOTP(curp);
+      const email = await conLimiteDeTiempo(requestCURPOTP(curp));
       setOtpEmail(email);
       setOtpPhase('verify');
     } catch (err) {
-      if (err.message === 'NO_EMAIL') {
+      if (err.message === 'TIEMPO_AGOTADO') {
+        setError('El servidor no respondió. Revisa tu conexión y vuelve a intentarlo.');
+      } else if (err.message === 'NO_EMAIL') {
         setIntentosFallidos(n => n + 1);
         setError('No tienes un correo registrado. Inicia sesión con tu contraseña y agrégalo en tu perfil.');
       } else {
@@ -134,7 +156,7 @@ export function Login() {
     if (!otpToken.trim()) { setError('Ingresa el código.'); return; }
     setLoading(true);
     try {
-      await verifyOTP(otpEmail, otpToken.trim());
+      await conLimiteDeTiempo(verifyOTP(otpEmail, otpToken.trim()));
     } catch {
       setError('Código incorrecto o expirado. Intenta de nuevo.');
     } finally {
