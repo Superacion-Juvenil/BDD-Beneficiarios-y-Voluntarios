@@ -4,6 +4,8 @@ import { validateCURP } from '../lib/curp';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
 import { Field, Input } from './ui/Field';
+import { SinCuenta } from './SinCuenta';
+import { INTENTOS_PARA_OFRECER_REGISTRO } from '../lib/registroForms';
 
 const BRAND_COLOR = '#1A56A4';
 const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL || 'documentacion@superacionjuvenil.org').toLowerCase();
@@ -50,6 +52,9 @@ export function Login() {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  // Intentos fallidos del participante. A partir del tercero se ofrecen los
+  // formularios de registro, porque lo más probable es que no tenga cuenta.
+  const [intentosFallidos, setIntentosFallidos] = useState(0);
 
   function switchTab(toAdmin) {
     setIsAdminLogin(toAdmin);
@@ -86,6 +91,9 @@ export function Login() {
       await loginWithCURP(curp, password);
     } catch (err) {
       const msg = (err?.message || '').toLowerCase();
+      // Un problema de red no dice nada sobre si la cuenta existe.
+      const esRed = msg.includes('failed to fetch') || msg.includes('networkerror');
+      if (!esRed) setIntentosFallidos(n => n + 1);
       if (msg.includes('invalid login credentials') || msg.includes('invalid credentials') || msg.includes('email not confirmed')) {
         setError('CURP o contraseña incorrectos.');
       } else if (msg.includes('too many requests') || msg.includes('rate limit')) {
@@ -110,6 +118,7 @@ export function Login() {
       setOtpPhase('verify');
     } catch (err) {
       if (err.message === 'NO_EMAIL') {
+        setIntentosFallidos(n => n + 1);
         setError('No tienes un correo registrado. Inicia sesión con tu contraseña y agrégalo en tu perfil.');
       } else {
         setError('No se pudo enviar el código. Intenta de nuevo.');
@@ -327,6 +336,8 @@ export function Login() {
                 </p>
               </form>
             )}
+
+            {intentosFallidos >= INTENTOS_PARA_OFRECER_REGISTRO && <SinCuenta />}
           </>
         )}
       </div>
