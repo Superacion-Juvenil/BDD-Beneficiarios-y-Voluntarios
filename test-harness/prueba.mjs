@@ -41,12 +41,12 @@ const browser = await chromium.launch();
 /* ───────── 1. Link directo sin sesión → login → contraseña → encuesta ───────── */
 {
   const { ctx, page } = await nuevaPagina(browser, { sesionInicial: false });
-  await page.goto(`${BASE}/evaluaciones/soft-skills-su`);
+  await page.goto(`${BASE}/evaluaciones/cierre-de-ciclo-su`);
   await page.waitForURL('**/login', { timeout: 10000 }).catch(() => {});
   check('Link sin sesión manda al login', page.url().endsWith('/login'), page.url());
 
   const destino = await page.evaluate(() => sessionStorage.getItem('sj_destino'));
-  check('Guarda la ruta destino', (destino || '').includes('soft-skills-su'), destino || '(vacío)');
+  check('Guarda la ruta destino', (destino || '').includes('cierre-de-ciclo-su'), destino || '(vacío)');
   check('La URL no lleva datos personales', !/curp|PRUE|\d{6}/i.test(page.url()), page.url());
 
   await page.fill('input[placeholder="Ej. GARC850101HDFRZN09"]', 'PRUE000101HNLRBA09');
@@ -64,8 +64,8 @@ const browser = await chromium.launch();
   await page.waitForSelector('text=Contraseña actualizada', { timeout: 10000 });
   await page.click('text=Ir a mi perfil');
 
-  await page.waitForURL('**/evaluaciones/soft-skills-su', { timeout: 10000 }).catch(() => {});
-  check('Tras la contraseña regresa a la encuesta', page.url().includes('soft-skills-su'), page.url());
+  await page.waitForURL('**/evaluaciones/cierre-de-ciclo-su', { timeout: 10000 }).catch(() => {});
+  check('Tras la contraseña regresa a la encuesta', page.url().includes('cierre-de-ciclo-su'), page.url());
 
   await page.waitForSelector('text=Cierre de ciclo', { timeout: 10000 });
   check('Abre la encuesta correcta (E2C)', await page.isVisible('text=Cierre de ciclo · Universitarios'));
@@ -95,7 +95,7 @@ const browser = await chromium.launch();
     sesionInicial: true,
     perfil: { programa: 'VEM', mustChangePassword: false },
   });
-  await page.goto(`${BASE}/evaluaciones/soft-skills-su`);
+  await page.goto(`${BASE}/evaluaciones/cierre-de-ciclo-su`);
   await page.waitForSelector('text=Esta encuesta no es para ti', { timeout: 10000 });
   check('Programa ajeno ve mensaje amable', true, 'VEM');
   await page.screenshot({ path: `${OUT}/03-no-aplica.png` });
@@ -108,7 +108,7 @@ const browser = await chromium.launch();
     sesionInicial: true, fallarEscritura: true,
     perfil: { mustChangePassword: false },
   });
-  await page.goto(`${BASE}/evaluaciones/soft-skills-su`);
+  await page.goto(`${BASE}/evaluaciones/cierre-de-ciclo-su`);
   await llenarFormulario(page);
   await page.click('text=Guardar evaluación');
   await page.waitForTimeout(800);
@@ -145,7 +145,7 @@ const browser = await chromium.launch();
       },
     },
   });
-  await page.goto(`${BASE}/evaluaciones/soft-skills-su`);
+  await page.goto(`${BASE}/evaluaciones/cierre-de-ciclo-su`);
   await page.waitForSelector('text=Ya se respondió esta evaluación', { timeout: 10000 });
   check('Avisa que ya había respondido', true);
 
