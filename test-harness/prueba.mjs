@@ -191,6 +191,24 @@ const browser = await chromium.launch();
   await ctx.close();
 }
 
+/* ───────── 6. El participante sólo ve las categorías abiertas ───────── */
+{
+  const { ctx, page } = await nuevaPagina(browser, {
+    sesionInicial: true, perfil: { mustChangePassword: false },
+  });
+  await page.goto(`${BASE}/dashboard`);
+  await page.waitForSelector('text=Evaluaciones', { timeout: 15000 });
+  await page.click('text=Evaluaciones');
+  await page.waitForTimeout(600);
+  const texto = await page.innerText('body');
+  check('Ve la de Cierre de ciclo', texto.includes('Cierre de ciclo'));
+  check('No ve Diagnóstico de ingreso', !texto.includes('Diagnóstico de ingreso'));
+  check('No ve Evaluación de evento', !texto.includes('Evaluación de evento'));
+  check('No ve Evaluación de graduados', !texto.includes('graduados'));
+  await page.screenshot({ path: `${OUT}/07-lista-participante.png` });
+  await ctx.close();
+}
+
 await browser.close();
 const fallos = resultados.filter(r => !r.ok);
 console.log(`\n${resultados.length - fallos.length}/${resultados.length} pruebas pasaron`);

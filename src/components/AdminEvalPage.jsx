@@ -3,6 +3,7 @@ import { AdminLayout } from './AdminLayout';
 import { AdminEvalSummary } from './AdminEvalSummary';
 import { AdminEvalPreview } from './AdminEvalPreview';
 import { AdminEvalTabla } from './AdminEvalTabla';
+import { CATEGORIAS, CATEGORIAS_ABIERTAS } from '../evaluaciones';
 
 const BRAND_COLOR = '#1A56A4';
 
@@ -20,6 +21,20 @@ export function AdminEvalPage() {
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px', flexWrap: 'wrap' }}>
         <h1 style={{ margin: 0, fontSize: '1.2rem', color: '#111827' }}>Evaluaciones</h1>
       </div>
+
+      {/* Qué ve hoy el participante; aquí abajo tú sigues viendo el catálogo completo. */}
+      {CATEGORIAS_ABIERTAS.length > 0 && (
+        <div style={{
+          background: '#FEF9C3', border: '1px solid #FDE68A', borderRadius: '10px',
+          padding: '10px 16px', marginBottom: '16px',
+          fontSize: '0.83rem', color: '#854D0E',
+        }}>
+          <strong>Los participantes sólo ven{' '}
+            {CATEGORIAS_ABIERTAS.map(c => CATEGORIAS[c]?.label || c).join(' y ')}.</strong>{' '}
+          El resto del catálogo sigue aquí y en los reportes, pero está oculto en su lista
+          y por link directo. Se cambia en <code>CATEGORIAS_ABIERTAS</code> (<code>src/evaluaciones.js</code>).
+        </div>
+      )}
 
       <div style={{
         display: 'flex', gap: '4px', marginBottom: '20px',
