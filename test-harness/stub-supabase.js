@@ -60,6 +60,9 @@ export const supabase = {
       return { data: { subscription: { unsubscribe() {} } } };
     },
     signInWithPassword: ({ email }) => {
+      if (window.__SJ_TEST__?.fallarLogin) {
+        return Promise.resolve({ error: { code: 'invalid_credentials', message: 'Invalid login credentials' } });
+      }
       estado.sesion = { user: { id: estado.perfil.id, email } };
       emitir();
       return Promise.resolve({ error: null });

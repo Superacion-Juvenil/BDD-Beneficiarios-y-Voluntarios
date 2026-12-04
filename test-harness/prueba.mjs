@@ -209,6 +209,63 @@ const browser = await chromium.launch();
   await ctx.close();
 }
 
+/* ───────── 7. Tras 3 intentos fallidos se ofrecen los formularios ───────── */
+{
+  const { ctx, page } = await nuevaPagina(browser, { sesionInicial: false, fallarLogin: true });
+  await page.goto(`${BASE}/login`);
+  await page.waitForSelector('input[placeholder="Ej. GARC850101HDFRZN09"]', { timeout: 15000 });
+
+  for (let intento = 1; intento <= 3; intento++) {
+    await page.fill('input[placeholder="Ej. GARC850101HDFRZN09"]', 'PRUE000101HNLRBA09');
+    await page.fill('input[type=password]', 'claveIncorrecta');
+    await page.click('button[type=submit]');
+    await page.waitForTimeout(400);
+    if (intento < 3) {
+      check(`Intento ${intento}: todavía no ofrece registro`,
+        !(await page.isVisible('text=¿Todavía no tienes cuenta?')));
+    }
+  }
+
+  check('Al tercer intento ofrece el registro', await page.isVisible('text=¿Todavía no tienes cuenta?'));
+  check('Ofrece el formulario de MJ', await page.isVisible('text=Soy de MJ y soy menor de edad'));
+  check('Ofrece el de universitarios', await page.isVisible('text=Soy universitario o servidor'));
+  check('Advierte sobre registrarse dos veces', await page.isVisible('text=avísale a tu coordinador'));
+
+  const enlaces = await page.evaluate(() =>
+    [...document.querySelectorAll('a[href*="docs.google.com/forms"]')]
+      .map(a => ({ href: a.href, target: a.target, rel: a.rel })));
+  check('Son dos enlaces distintos', new Set(enlaces.map(e => e.href)).size === 2, `${enlaces.length} enlaces`);
+  check('Abren en pestaña nueva y segura',
+    enlaces.every(e => e.target === '_blank' && e.rel.includes('noopener')));
+  check('Los enlaces no llevan el ouid del dueño',
+    enlaces.every(e => !e.href.includes('ouid')));
+  await page.screenshot({ path: `${OUT}/08-sin-cuenta.png` });
+  await ctx.close();
+}
+
+/* ───────── 8. Un CURP mal escrito también lleva al registro ───────── */
+{
+  const { ctx, page } = await nuevaPagina(browser, { sesionInicial: false });
+  await page.goto(`${BASE}/login`);
+  await page.waitForSelector('input[placeholder="Ej. GARC850101HDFRZN09"]', { timeout: 15000 });
+  await page.fill('input[type=password]', 'loquesea');
+
+  // Nunca sale del navegador: lo detiene la validación de formato.
+  for (const malo of ['ABC123', 'PRUE000101H', 'PRUE00010199999999']) {
+    await page.fill('input[placeholder="Ej. GARC850101HDFRZN09"]', malo);
+    await page.click('button[type=submit]');
+    await page.waitForTimeout(300);
+  }
+
+  const texto = await page.innerText('body');
+  check('Explica qué está mal con el CURP',
+    texto.includes('bien escrito') || texto.includes('Revisa que esté completo'));
+  check('Tres CURP mal escritos también ofrecen el registro',
+    await page.isVisible('text=¿Todavía no tienes cuenta?'));
+  await page.screenshot({ path: `${OUT}/09-curp-invalido.png` });
+  await ctx.close();
+}
+
 await browser.close();
 const fallos = resultados.filter(r => !r.ok);
 console.log(`\n${resultados.length - fallos.length}/${resultados.length} pruebas pasaron`);
