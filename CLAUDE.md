@@ -42,7 +42,8 @@ src/
 │   └── ui/                # primitivos (Badge, Alert, Button, Field, Spinner, SectionTitle)
 ├── hooks/
 │   ├── useAuth.jsx        # contexto de sesión (JSX → .jsx)
-│   └── useUser.js         # lectura/escritura de perfiles en Supabase
+│   ├── useUser.js         # lectura/escritura de perfiles en Supabase
+│   └── useContactos.js    # bitácora de mensajes enviados
 ├── evaluaciones.js        # catálogo de las 15 evaluaciones (E1–E5) por nivel
 └── lib/
     ├── supabase.js        # init Supabase (cliente principal + signupClient)
@@ -50,6 +51,7 @@ src/
     ├── internalEmail.js   # dominio del correo interno derivado del CURP
     ├── claveSeguimiento.js # clave de seguimiento = 4 chars del CURP + programa
     ├── encuestasDirectas.js # slug público → id de evaluación (links directos)
+    ├── whatsapp.js        # enlaces wa.me + plantilla del mensaje de seguimiento
     ├── destinoPendiente.js # ruta a la que volver después del login
     ├── borradorEval.js     # borrador local de una evaluación sin enviar
     ├── municipios.js       # catálogo de municipios
@@ -89,6 +91,8 @@ test-harness/              # prueba de navegador con un doble de Supabase
 - **Responder dos veces no borra nada:** `entradaEvaluacion` (en `hooks/useUser.js`) mueve la respuesta previa a `evaluaciones[evalId].historial`, de la más vieja a la más reciente, hasta `MAX_HISTORIAL` (10). Vale la última; el historial es respaldo.
 - Cada evaluación abre con un aviso de privacidad breve (`components/AvisoPrivacidad.jsx`): para qué se usan las respuestas y quién las ve.
 - El panel de administración tiene tres pestañas en `/admin/evaluaciones`: avance general, **respuestas por encuesta** (filtro por programa, contador de quién respondió y quién falta, descarga Excel/CSV y el link para compartir) y vista previa en blanco. La descarga vive en `reports.js` (`reporteEncuesta`, `csvEncuesta`): una fila por persona y una columna por respuesta, más las hojas de pendientes y de significado de las escalas.
+- **Mensajes de seguimiento (`/admin/mensajes`):** lista a quien le falta completar una evaluación y abre WhatsApp con el mensaje ya escrito (`src/lib/whatsapp.js`), sin API de negocios: un enlace `wa.me` no cuesta ni requiere trámite ante Meta, pero **no automatiza el envío**, la persona da enviar. Al dar clic se abre WhatsApp **y** se marca como enviado, con opción de deshacer; la ventana se abre en el mismo gesto del clic porque si no el navegador la bloquea. Los teléfonos se guardan a 10 dígitos y `telefonoWhatsApp` les antepone la lada 52; quien no tenga un número utilizable sale en una lista aparte con su correo.
+- **La bitácora de contactos** es la tabla `contactos` (append-only, una fila por mensaje, sólo admin por RLS). Está en el servidor y no en `localStorage` porque varias personas se reparten el envío: si cada quien guardara su avance localmente, escribirían dos veces a la misma persona. Son filas independientes, así que dos envíos simultáneos no se pisan, a diferencia de un jsonb que se reescribe completo. `campana` guarda qué se perseguía (hoy un id de evaluación). **`enviadoPor` es texto libre** porque la plataforma tiene una sola cuenta de administrador y no puede distinguir entre varias personas; la pantalla pide el nombre y lo recuerda en ese navegador.
 - El esquema SQL define un trigger `trg_enforce_profile_safe_update` que impide que un usuario no-admin modifique campos sensibles aunque la RLS le permita actualizar su fila: identidad (`id`, `curp`, `fechaNacimiento`, `sexo`, `createdAt`) y `status`. El participante **sí** elige su `tipoParticipante`, `programa` y `distrito`. Si se cambia esa lista, actualizar también `PROTECTED_FIELDS` en `ProgramaTab.jsx`.
 
 ## Documentación

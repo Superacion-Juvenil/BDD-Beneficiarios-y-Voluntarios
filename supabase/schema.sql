@@ -170,3 +170,31 @@ as $$
 $$;
 
 grant execute on function public.get_login_email_for_curp(text) to anon;
+
+
+-- ───────────────────────────── Bitácora de contactos ─────────────────────────
+-- Mensajes enviados a los participantes para que completen algo pendiente.
+-- Append-only: una fila por mensaje. Al ser filas independientes, dos personas
+-- enviando a la vez no se pisan, a diferencia de un jsonb que se reescribe
+-- completo. Sólo la ve el administrador.
+create table if not exists public.contactos (
+  id           uuid primary key default gen_random_uuid(),
+  "profileId"  uuid not null references public.profiles(id) on delete cascade,
+  campana      text not null,
+  via          text not null default 'whatsapp',
+  "enviadoPor" text not null,
+  "createdAt"  timestamptz not null default now()
+);
+
+create index if not exists contactos_campana_perfil_idx
+  on public.contactos (campana, "profileId");
+
+alter table public.contactos enable row level security;
+
+drop policy if exists "admin_all_contactos" on public.contactos;
+create policy "admin_all_contactos"
+  on public.contactos
+  for all
+  to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());

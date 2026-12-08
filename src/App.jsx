@@ -12,6 +12,7 @@ import { AdminReports } from './components/AdminReports';
 import { AdminEvalPage } from './components/AdminEvalPage';
 import { AdminEventosSection } from './components/AdminEventosSection';
 import { EncuestaDirecta } from './components/EncuestaDirecta';
+import { AdminMensajes } from './components/AdminMensajes';
 import { Spinner } from './components/ui/Spinner';
 import { runMigrations } from './lib/migrations';
 import { destinoPendiente } from './lib/destinoPendiente';
@@ -76,6 +77,9 @@ function AppRoutes() {
       } />
       <Route path="/admin/evaluaciones" element={
         <ProtectedRoute adminOnly><AdminEvalPage /></ProtectedRoute>
+      } />
+      <Route path="/admin/mensajes" element={
+        <ProtectedRoute adminOnly><AdminMensajes /></ProtectedRoute>
       } />
       <Route path="/admin/eventos" element={
         <ProtectedRoute adminOnly><AdminEventosSection /></ProtectedRoute>
