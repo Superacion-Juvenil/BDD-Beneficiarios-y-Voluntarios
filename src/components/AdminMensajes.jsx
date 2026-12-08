@@ -7,11 +7,12 @@ import {
   enlaceWhatsApp, armarMensaje, telefonoLegible, telefonoWhatsApp,
   primerNombre, PLANTILLA_POR_DEFECTO,
 } from '../lib/whatsapp';
-import { getAllUsers } from '../hooks/useUser';
+import { getAllUsers, updateUserData } from '../hooks/useUser';
 import { getContactosDeCampana, registrarContacto, borrarContacto } from '../hooks/useContactos';
 import { Button } from './ui/Button';
 import { Spinner } from './ui/Spinner';
 import { Alert } from './ui/Alert';
+import { esActivo, ACTIVO, POR_REVISAR, DESCRIPCION_ESTATUS } from '../lib/estatus';
 
 const BRAND_COLOR = '#1A56A4';
 const VERDE = '#059669';
@@ -81,12 +82,15 @@ export function AdminMensajes() {
     return [...set].sort();
   }, [users, campana]);
 
-  const { pendientes, sinWhatsApp, yaRespondieron, totalDestinatarios } = useMemo(() => {
+  const { pendientes, sinWhatsApp, apartados, yaRespondieron, totalDestinatarios } = useMemo(() => {
     const dest = destinatariosDeEncuesta(users, campana, programa);
     const respondieron = dest.filter(u => (u.evaluaciones || {})[campana]?.completedAt);
     const faltan = dest.filter(u => !(u.evaluaciones || {})[campana]?.completedAt);
+    // Quien no está activo sale de la lista de trabajo: no se persigue a
+    // alguien que quizá ya se graduó o dejó el programa.
+    const apartados = faltan.filter(u => !esActivo(u));
     const con = [], sin = [];
-    for (const u of faltan) (telefonoWhatsApp(u.telefono) ? con : sin).push(u);
+    for (const u of faltan.filter(esActivo)) (telefonoWhatsApp(u.telefono) ? con : sin).push(u);
     // Primero quien no ha recibido mensaje: se trabaja de arriba hacia abajo.
     con.sort((a, b) => {
       const ca = contactos.get(a.uid), cb = contactos.get(b.uid);
@@ -95,7 +99,8 @@ export function AdminMensajes() {
       if (ca && cb) return ca.createdAt < cb.createdAt ? -1 : 1;
       return (a.apellidoPaterno || '').localeCompare(b.apellidoPaterno || '', 'es');
     });
-    return { pendientes: con, sinWhatsApp: sin, yaRespondieron: respondieron.length, totalDestinatarios: dest.length };
+    return { pendientes: con, sinWhatsApp: sin, apartados,
+             yaRespondieron: respondieron.length, totalDestinatarios: dest.length };
   }, [users, campana, programa, contactos]);
 
   const yaEscritos = pendientes.filter(u => contactos.has(u.uid)).length;
@@ -118,6 +123,19 @@ export function AdminMensajes() {
       setAviso('');
     } catch (e) {
       setAviso(`Se abrió WhatsApp pero no se pudo registrar el envío a ${primerNombre(u)}: ${e.message}. Márcalo de nuevo cuando vuelva la conexión.`);
+    } finally {
+      setOcupado(null);
+    }
+  }
+
+  async function cambiarEstatus(u, nuevo) {
+    setOcupado(u.uid);
+    try {
+      await updateUserData(u.uid, { status: nuevo });
+      setUsers(prev => prev.map(x => (x.uid === u.uid ? { ...x, status: nuevo } : x)));
+      setAviso('');
+    } catch (e) {
+      setAviso(`No se pudo cambiar el estatus: ${e.message}`);
     } finally {
       setOcupado(null);
     }
@@ -194,6 +212,7 @@ export function AdminMensajes() {
         <Contador valor={yaEscritos} etiqueta="Ya les escribí" color={BRAND_COLOR} />
         <Contador valor={pendientes.length - yaEscritos} etiqueta="Me faltan por escribir" color="#D97706" />
         <Contador valor={yaRespondieron} etiqueta="Ya contestaron" color={VERDE} />
+        <Contador valor={apartados.length} etiqueta="Apartados por revisar" color="#6B7280" />
         <Contador valor={totalDestinatarios} etiqueta="Les toca la encuesta" color="#6366F1" />
       </div>
 
@@ -262,13 +281,48 @@ export function AdminMensajes() {
                     </Button>
                   </div>
                 ) : (
-                  <Button onClick={() => enviar(u)} disabled={ocupado === u.uid}>
-                    {ocupado === u.uid ? 'Abriendo…' : '💬 WhatsApp'}
-                  </Button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <button
+                      onClick={() => cambiarEstatus(u, POR_REVISAR)}
+                      disabled={ocupado === u.uid}
+                      title={DESCRIPCION_ESTATUS[POR_REVISAR]}
+                      style={{ background: 'none', border: 'none', color: '#6B7280', cursor: 'pointer', fontSize: '0.78rem', textDecoration: 'underline' }}
+                    >por revisar</button>
+                    <Button onClick={() => enviar(u)} disabled={ocupado === u.uid}>
+                      {ocupado === u.uid ? 'Abriendo…' : '💬 WhatsApp'}
+                    </Button>
+                  </div>
                 )}
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Apartados por revisar */}
+      {apartados.length > 0 && (
+        <div style={{ marginTop: '20px', background: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: '10px', padding: '14px 18px' }}>
+          <strong style={{ fontSize: '0.88rem', color: '#374151' }}>
+            {apartados.length} apartados, sin mensaje
+          </strong>
+          <p style={{ margin: '4px 0 10px', fontSize: '0.8rem', color: '#6B7280' }}>
+            Hay que confirmar si siguen participando. Mientras tanto no se les escribe y
+            siguen contando como pendientes, porque todavía no es una decisión tomada.
+          </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {apartados.map(u => (
+              <div key={u.uid} style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', fontSize: '0.83rem', color: '#374151' }}>
+                <span style={{ flex: '1 1 220px' }}>
+                  {[u.nombre, u.apellidoPaterno, u.apellidoMaterno].filter(Boolean).join(' ') || u.curp}
+                  <span style={{ color: '#9CA3AF' }}> · {u.programa} · {u.status}</span>
+                </span>
+                <button onClick={() => cambiarEstatus(u, ACTIVO)} disabled={ocupado === u.uid}
+                  style={{ background: 'none', border: 'none', color: BRAND_COLOR, cursor: 'pointer', fontSize: '0.78rem', textDecoration: 'underline' }}>
+                  sigue activo, regrésalo
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
