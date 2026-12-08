@@ -7,6 +7,7 @@ const NAV_ITEMS = [
   { id: 'estadisticas',  path: '/admin/estadisticas', label: 'Estadísticas', icon: '📊' },
   { id: 'reportes',      path: '/admin/reportes',     label: 'Reportes',     icon: '📥' },
   { id: 'evaluaciones',  path: '/admin/evaluaciones', label: 'Evaluaciones', icon: '📝' },
+  { id: 'mensajes',      path: '/admin/mensajes',     label: 'Mensajes',     icon: '💬' },
   { id: 'eventos',       path: '/admin/eventos',      label: 'Eventos',      icon: '🎯' },
 ];
 

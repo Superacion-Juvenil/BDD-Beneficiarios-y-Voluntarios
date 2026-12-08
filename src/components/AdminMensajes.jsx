@@ -1,0 +1,299 @@
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import { AdminLayout } from './AdminLayout';
+import { EVALUACIONES } from '../evaluaciones';
+import { ENCUESTAS_DIRECTAS, slugDeEvaluacion } from '../lib/encuestasDirectas';
+import { destinatariosDeEncuesta } from '../lib/reports';
+import {
+  enlaceWhatsApp, armarMensaje, telefonoLegible, telefonoWhatsApp,
+  primerNombre, PLANTILLA_POR_DEFECTO,
+} from '../lib/whatsapp';
+import { getAllUsers } from '../hooks/useUser';
+import { getContactosDeCampana, registrarContacto, borrarContacto } from '../hooks/useContactos';
+import { Button } from './ui/Button';
+import { Spinner } from './ui/Spinner';
+import { Alert } from './ui/Alert';
+
+const BRAND_COLOR = '#1A56A4';
+const VERDE = '#059669';
+const CLAVE_QUIEN = 'sj_quien_envia';
+const CLAVE_PLANTILLA = 'sj_plantilla_mensaje';
+const POR_DEFECTO = Object.values(ENCUESTAS_DIRECTAS)[0] || EVALUACIONES[0]?.id;
+
+const selectStyle = {
+  padding: '8px 10px', borderRadius: '8px', border: '1px solid #D1D5DB',
+  fontSize: '0.85rem', background: 'white', color: '#111827', maxWidth: '100%',
+};
+
+function leerLocal(clave, porDefecto) {
+  try { return localStorage.getItem(clave) ?? porDefecto; } catch { return porDefecto; }
+}
+function guardarLocal(clave, valor) {
+  try { localStorage.setItem(clave, valor); } catch { /* navegación privada */ }
+}
+
+function fechaCorta(iso) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
+}
+
+function Contador({ valor, etiqueta, color }) {
+  return (
+    <div style={{
+      background: 'white', borderRadius: '10px', padding: '14px 18px',
+      boxShadow: '0 1px 3px rgba(0,0,0,0.08)', borderTop: `3px solid ${color}`,
+      minWidth: '130px', flex: '1 1 130px',
+    }}>
+      <div style={{ fontSize: '1.6rem', fontWeight: 700, color, lineHeight: 1.1 }}>{valor}</div>
+      <div style={{ fontSize: '0.78rem', color: '#6B7280', marginTop: '2px' }}>{etiqueta}</div>
+    </div>
+  );
+}
+
+export function AdminMensajes() {
+  const [users, setUsers] = useState([]);
+  const [contactos, setContactos] = useState(new Map());
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [aviso, setAviso] = useState('');
+
+  const [campana, setCampana] = useState(POR_DEFECTO);
+  const [programa, setPrograma] = useState('');
+  const [quien, setQuien] = useState(() => leerLocal(CLAVE_QUIEN, ''));
+  const [plantilla, setPlantilla] = useState(() => leerLocal(CLAVE_PLANTILLA, PLANTILLA_POR_DEFECTO));
+  const [editandoPlantilla, setEditandoPlantilla] = useState(false);
+  const [ocupado, setOcupado] = useState(null);
+
+  useEffect(() => {
+    getAllUsers().then(setUsers).catch(e => setError(e.message)).finally(() => setLoading(false));
+  }, []);
+
+  const cargarContactos = useCallback(() => {
+    getContactosDeCampana(campana).then(setContactos).catch(e => setError(e.message));
+  }, [campana]);
+  useEffect(() => { cargarContactos(); }, [cargarContactos]);
+
+  const ev = EVALUACIONES.find(e => e.id === campana) || null;
+  const slug = slugDeEvaluacion(campana);
+  const link = slug ? `${window.location.origin}/evaluaciones/${slug}` : window.location.origin;
+
+  const programas = useMemo(() => {
+    const set = new Set(destinatariosDeEncuesta(users, campana).map(u => u.programa).filter(Boolean));
+    return [...set].sort();
+  }, [users, campana]);
+
+  const { pendientes, sinWhatsApp, yaRespondieron, totalDestinatarios } = useMemo(() => {
+    const dest = destinatariosDeEncuesta(users, campana, programa);
+    const respondieron = dest.filter(u => (u.evaluaciones || {})[campana]?.completedAt);
+    const faltan = dest.filter(u => !(u.evaluaciones || {})[campana]?.completedAt);
+    const con = [], sin = [];
+    for (const u of faltan) (telefonoWhatsApp(u.telefono) ? con : sin).push(u);
+    // Primero quien no ha recibido mensaje: se trabaja de arriba hacia abajo.
+    con.sort((a, b) => {
+      const ca = contactos.get(a.uid), cb = contactos.get(b.uid);
+      if (!ca && cb) return -1;
+      if (ca && !cb) return 1;
+      if (ca && cb) return ca.createdAt < cb.createdAt ? -1 : 1;
+      return (a.apellidoPaterno || '').localeCompare(b.apellidoPaterno || '', 'es');
+    });
+    return { pendientes: con, sinWhatsApp: sin, yaRespondieron: respondieron.length, totalDestinatarios: dest.length };
+  }, [users, campana, programa, contactos]);
+
+  const yaEscritos = pendientes.filter(u => contactos.has(u.uid)).length;
+
+  async function enviar(u) {
+    if (!quien.trim()) {
+      setAviso('Antes de empezar, escribe tu nombre arriba para que quede registrado quién mandó cada mensaje.');
+      return;
+    }
+    const mensaje = armarMensaje(plantilla, u, link);
+    const url = enlaceWhatsApp(u, mensaje);
+    if (!url) return;
+    // La ventana se abre en el mismo gesto del clic; si se abriera después de
+    // esperar al servidor, el navegador la bloquearía.
+    window.open(url, '_blank', 'noopener,noreferrer');
+    setOcupado(u.uid);
+    try {
+      const fila = await registrarContacto({ profileId: u.uid, campana, enviadoPor: quien.trim() });
+      setContactos(prev => new Map(prev).set(u.uid, fila));
+      setAviso('');
+    } catch (e) {
+      setAviso(`Se abrió WhatsApp pero no se pudo registrar el envío a ${primerNombre(u)}: ${e.message}. Márcalo de nuevo cuando vuelva la conexión.`);
+    } finally {
+      setOcupado(null);
+    }
+  }
+
+  async function deshacer(u) {
+    const c = contactos.get(u.uid);
+    if (!c) return;
+    setOcupado(u.uid);
+    try {
+      await borrarContacto(c.id);
+      setContactos(prev => { const m = new Map(prev); m.delete(u.uid); return m; });
+    } catch (e) {
+      setAviso(`No se pudo deshacer: ${e.message}`);
+    } finally {
+      setOcupado(null);
+    }
+  }
+
+  if (loading) return <AdminLayout><Spinner /></AdminLayout>;
+
+  return (
+    <AdminLayout>
+      <div style={{ marginBottom: '16px' }}>
+        <h1 style={{ margin: 0, fontSize: '1.2rem', color: '#111827' }}>Mensajes de seguimiento</h1>
+        <p style={{ margin: '4px 0 0', color: '#6B7280', fontSize: '0.85rem' }}>
+          Abre WhatsApp con el mensaje ya escrito y lleva la cuenta de a quién le escribiste.
+        </p>
+      </div>
+
+      {error && <div style={{ marginBottom: '12px' }}><Alert type="error">{error}</Alert></div>}
+      {aviso && <div style={{ marginBottom: '12px' }}><Alert type="warning" onDismiss={() => setAviso('')}>{aviso}</Alert></div>}
+
+      {/* Quién está enviando */}
+      <div style={{
+        background: quien.trim() ? '#F9FAFB' : '#FEF9C3',
+        border: `1px solid ${quien.trim() ? '#E5E7EB' : '#FDE68A'}`,
+        borderRadius: '10px', padding: '12px 16px', marginBottom: '16px',
+        display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap',
+      }}>
+        <label style={{ fontSize: '0.84rem', color: '#374151', fontWeight: 600 }}>
+          ¿Quién está enviando?
+        </label>
+        <input
+          value={quien}
+          onChange={e => { setQuien(e.target.value); guardarLocal(CLAVE_QUIEN, e.target.value); }}
+          placeholder="Tu nombre"
+          style={{ ...selectStyle, flex: '1 1 180px' }}
+        />
+        <span style={{ fontSize: '0.78rem', color: '#6B7280' }}>
+          Queda registrado con cada mensaje, para que no se dupliquen entre quienes reparten el envío.
+        </span>
+      </div>
+
+      {/* Filtros */}
+      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '16px' }}>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: '2 1 280px', minWidth: 0 }}>
+          <span style={{ fontSize: '0.78rem', color: '#6B7280', fontWeight: 600 }}>¿Qué estás persiguiendo?</span>
+          <select value={campana} onChange={e => { setCampana(e.target.value); setPrograma(''); }} style={selectStyle}>
+            {EVALUACIONES.map(e => <option key={e.id} value={e.id}>{e.codigo} · {e.title}</option>)}
+          </select>
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: '1 1 160px', minWidth: 0 }}>
+          <span style={{ fontSize: '0.78rem', color: '#6B7280', fontWeight: 600 }}>Programa</span>
+          <select value={programa} onChange={e => setPrograma(e.target.value)} style={selectStyle}>
+            <option value="">Todos los programas</option>
+            {programas.map(p => <option key={p} value={p}>{p}</option>)}
+          </select>
+        </label>
+      </div>
+
+      {/* Contadores */}
+      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '16px' }}>
+        <Contador valor={yaEscritos} etiqueta="Ya les escribí" color={BRAND_COLOR} />
+        <Contador valor={pendientes.length - yaEscritos} etiqueta="Me faltan por escribir" color="#D97706" />
+        <Contador valor={yaRespondieron} etiqueta="Ya contestaron" color={VERDE} />
+        <Contador valor={totalDestinatarios} etiqueta="Les toca la encuesta" color="#6366F1" />
+      </div>
+
+      {/* Plantilla */}
+      <div style={{ background: 'white', borderRadius: '10px', boxShadow: '0 1px 3px rgba(0,0,0,0.08)', padding: '14px 18px', marginBottom: '20px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <strong style={{ fontSize: '0.88rem', color: '#111827' }}>Mensaje que se va a enviar</strong>
+          <button onClick={() => setEditandoPlantilla(v => !v)} style={{ background: 'none', border: 'none', color: BRAND_COLOR, cursor: 'pointer', fontSize: '0.82rem', fontWeight: 600 }}>
+            {editandoPlantilla ? '▲ Cerrar' : '▼ Ver y editar'}
+          </button>
+        </div>
+        {editandoPlantilla && (
+          <>
+            <textarea
+              value={plantilla}
+              onChange={e => { setPlantilla(e.target.value); guardarLocal(CLAVE_PLANTILLA, e.target.value); }}
+              rows={9}
+              style={{ width: '100%', marginTop: '10px', padding: '10px 12px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '0.85rem', fontFamily: 'inherit', boxSizing: 'border-box', resize: 'vertical' }}
+            />
+            <p style={{ margin: '6px 0 0', fontSize: '0.78rem', color: '#6B7280' }}>
+              Se reemplazan solos: <code>{'{nombre}'}</code> por el nombre de pila,{' '}
+              <code>{'{programa}'}</code> por su programa y <code>{'{link}'}</code> por{' '}
+              <code style={{ wordBreak: 'break-all' }}>{link}</code>
+            </p>
+            <button
+              onClick={() => { setPlantilla(PLANTILLA_POR_DEFECTO); guardarLocal(CLAVE_PLANTILLA, PLANTILLA_POR_DEFECTO); }}
+              style={{ marginTop: '8px', background: 'none', border: 'none', color: '#6B7280', cursor: 'pointer', fontSize: '0.78rem', textDecoration: 'underline', padding: 0 }}
+            >Restaurar el mensaje original</button>
+          </>
+        )}
+      </div>
+
+      {/* Lista */}
+      {pendientes.length === 0 ? (
+        <Alert type="success">
+          No queda nadie por contactar{programa ? ` en ${programa}` : ''} para «{ev?.title}».
+        </Alert>
+      ) : (
+        <div style={{ background: 'white', borderRadius: '10px', boxShadow: '0 1px 3px rgba(0,0,0,0.08)', overflow: 'hidden' }}>
+          {pendientes.map(u => {
+            const c = contactos.get(u.uid);
+            const nombre = [u.nombre, u.apellidoPaterno, u.apellidoMaterno].filter(Boolean).join(' ') || u.curp;
+            return (
+              <div key={u.uid} style={{
+                display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap',
+                padding: '12px 18px', borderBottom: '1px solid #F3F4F6',
+                background: c ? '#F9FAFB' : 'white',
+              }}>
+                <div style={{ flex: '1 1 240px', minWidth: 0 }}>
+                  <div style={{ fontWeight: 600, fontSize: '0.9rem', color: c ? '#6B7280' : '#111827' }}>{nombre}</div>
+                  <div style={{ fontSize: '0.78rem', color: '#9CA3AF' }}>
+                    {u.programa} · {telefonoLegible(u.telefono)}
+                  </div>
+                </div>
+                {c ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '0.8rem', color: VERDE, fontWeight: 600 }}>
+                      ✓ {c.enviadoPor} · {fechaCorta(c.createdAt)}
+                    </span>
+                    <button onClick={() => deshacer(u)} disabled={ocupado === u.uid}
+                      style={{ background: 'none', border: 'none', color: '#6B7280', cursor: 'pointer', fontSize: '0.78rem', textDecoration: 'underline' }}>
+                      deshacer
+                    </button>
+                    <Button variant="ghost" onClick={() => enviar(u)} disabled={ocupado === u.uid}>
+                      Escribir otra vez
+                    </Button>
+                  </div>
+                ) : (
+                  <Button onClick={() => enviar(u)} disabled={ocupado === u.uid}>
+                    {ocupado === u.uid ? 'Abriendo…' : '💬 WhatsApp'}
+                  </Button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Sin WhatsApp */}
+      {sinWhatsApp.length > 0 && (
+        <div style={{ marginTop: '20px', background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '10px', padding: '14px 18px' }}>
+          <strong style={{ fontSize: '0.88rem', color: '#92400E' }}>
+            {sinWhatsApp.length} sin teléfono utilizable
+          </strong>
+          <p style={{ margin: '4px 0 10px', fontSize: '0.8rem', color: '#92400E' }}>
+            A estas personas hay que buscarlas por otro lado. Las que tienen correo aparecen con él.
+          </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            {sinWhatsApp.map(u => (
+              <div key={u.uid} style={{ fontSize: '0.83rem', color: '#374151' }}>
+                {[u.nombre, u.apellidoPaterno, u.apellidoMaterno].filter(Boolean).join(' ') || u.curp}
+                <span style={{ color: '#9CA3AF' }}> · {u.programa}</span>
+                {u.correo
+                  ? <span style={{ color: BRAND_COLOR }}> · {u.correo}</span>
+                  : <span style={{ color: '#B91C1C' }}> · sin correo ni teléfono</span>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </AdminLayout>
+  );
+}

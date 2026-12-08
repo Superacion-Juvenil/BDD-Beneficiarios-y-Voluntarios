@@ -266,6 +266,73 @@ const browser = await chromium.launch();
   await ctx.close();
 }
 
+/* ───────── 9. Mensajes de seguimiento por WhatsApp ───────── */
+{
+  const { ctx, page } = await nuevaPagina(browser, {
+    sesionInicial: true, admin: true,
+    perfil: { nombre: 'Ana', apellidoPaterno: 'Ruiz', telefono: '8112345678', mustChangePassword: false },
+    otros: [
+      { nombre: 'Beto', apellidoPaterno: 'Lara', telefono: '8187654321' },
+      { nombre: 'Caro', apellidoPaterno: 'Mena', telefono: '',           correo: 'caro@ejemplo.org' },
+      { nombre: 'Dani', apellidoPaterno: 'Sosa', telefono: '',           correo: '' },
+      { nombre: 'Eva',  apellidoPaterno: 'Nieto', telefono: '8190001122',
+        evaluaciones: { 'e2-universitarios': { completedAt: '2026-12-05T18:00:00.000Z', answers: {} } } },
+    ],
+  });
+
+  // WhatsApp se abriría en otra pestaña: la interceptamos para leer el enlace.
+  const abiertas = [];
+  ctx.on('page', p => abiertas.push(p.url()));
+  await page.addInitScript(() => {
+    window.__ABIERTAS__ = [];
+    window.open = url => { window.__ABIERTAS__.push(url); return null; };
+  });
+
+  await page.goto(`${BASE}/admin/mensajes`);
+  await page.waitForSelector('text=Mensajes de seguimiento', { timeout: 15000 });
+  check('El panel abre la pantalla de mensajes', true);
+
+  // Sin nombre de quien envía, no debe dejar mandar.
+  await page.click('text=💬 WhatsApp');
+  await page.waitForTimeout(300);
+  check('Exige saber quién envía antes de mandar',
+    await page.isVisible('text=escribe tu nombre arriba'));
+  const sinNombre = await page.evaluate(() => window.__ABIERTAS__.length);
+  check('No abrió WhatsApp sin saber quién envía', sinNombre === 0, `${sinNombre} aperturas`);
+
+  await page.fill('input[placeholder="Tu nombre"]', 'Coordinadora 1');
+  await page.waitForTimeout(200);
+
+  await page.click('text=💬 WhatsApp');
+  await page.waitForTimeout(600);
+
+  const url = await page.evaluate(() => window.__ABIERTAS__[0] || '');
+  check('Abre WhatsApp con lada de México', url.startsWith('https://wa.me/52'), url.slice(0, 32));
+  check('El mensaje va precargado', url.includes('?text='));
+  const texto = decodeURIComponent((url.split('?text=')[1] || ''));
+  check('Saluda por su nombre de pila', /^Hola (Ana|Beto)\b/.test(texto), texto.slice(0, 20));
+  check('Incluye el link de la encuesta', texto.includes('/evaluaciones/cierre-de-ciclo-su'));
+  check('Explica usuario y contraseña', texto.includes('CURP') && texto.includes('SJ2025'));
+  check('No lleva datos personales de nadie más', !texto.includes('PRUE') && !/\d{10}/.test(texto));
+
+  check('Queda registrado quién escribió', await page.isVisible('text=Coordinadora 1'));
+  const guardados = await page.evaluate(() => window.__SJ_ESTADO__.contactos.length);
+  check('El envío se guarda en el servidor', guardados === 1, `${guardados} en la bitácora`);
+
+  check('Separa a quien no tiene teléfono', await page.isVisible('text=sin teléfono utilizable'));
+  check('Muestra el correo de quien sí lo tiene', await page.isVisible('text=caro@ejemplo.org'));
+  check('Señala a quien no tiene ningún contacto', await page.isVisible('text=sin correo ni teléfono'));
+  check('No vuelve a listar a quien ya contestó', !(await page.isVisible('text=Eva Nieto')));
+  await page.screenshot({ path: `${OUT}/10-mensajes.png`, fullPage: true });
+
+  // Deshacer
+  await page.click('text=deshacer');
+  await page.waitForTimeout(500);
+  const trasDeshacer = await page.evaluate(() => window.__SJ_ESTADO__.contactos.length);
+  check('Deshacer borra el registro', trasDeshacer === 0, `${trasDeshacer} en la bitácora`);
+  await ctx.close();
+}
+
 await browser.close();
 const fallos = resultados.filter(r => !r.ok);
 console.log(`\n${resultados.length - fallos.length}/${resultados.length} pruebas pasaron`);
