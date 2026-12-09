@@ -330,6 +330,28 @@ const browser = await chromium.launch();
   await page.waitForTimeout(500);
   const trasDeshacer = await page.evaluate(() => window.__SJ_ESTADO__.contactos.length);
   check('Deshacer borra el registro', trasDeshacer === 0, `${trasDeshacer} en la bitácora`);
+
+  // Apartar a alguien que quizá ya se graduó. El selector apunta al botón:
+  // «por revisar» también aparece en la etiqueta del contador.
+  await page.click('button:text-is("por revisar")');
+  await page.waitForTimeout(600);
+  check('Apartar saca a la persona de la lista de trabajo',
+    await page.isVisible('text=apartados, sin mensaje'));
+  const estatus = await page.evaluate(() => {
+    const e = window.__SJ_ESTADO__;
+    return [e.perfil, ...e.otros].filter(p => p.status === 'Por revisar').length;
+  });
+  check('El estatus queda guardado en el servidor', estatus === 1, `${estatus} por revisar`);
+  check('Sigue contando como pendiente', await page.isVisible('text=siguen contando como pendientes'));
+
+  await page.click('text=sigue activo, regrésalo');
+  await page.waitForTimeout(600);
+  const devueltos = await page.evaluate(() => {
+    const e = window.__SJ_ESTADO__;
+    return [e.perfil, ...e.otros].filter(p => p.status === 'Por revisar').length;
+  });
+  check('Se puede regresar a activo', devueltos === 0, `${devueltos} por revisar`);
+  await page.screenshot({ path: `${OUT}/11-por-revisar.png`, fullPage: true });
   await ctx.close();
 }
 

@@ -3,10 +3,10 @@ import { Field, Input, Select, Textarea } from './ui/Field';
 import { SectionTitle } from './ui/SectionTitle';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
+import { ESTATUS } from '../lib/estatus';
 
 const PROGRAMAS = ['Essencia', 'Escudería Real', 'MJ Prepa', 'MCU', 'SU', 'VEM'];
 const DISTRITOS = ['Sur/TEC', 'Norte/UNI', 'Poniente/UDEM', 'Otra comunidad'];
-const STATUSES = ['Activo', 'Baja', 'Graduado'];
 
 // Campos que el trigger trg_enforce_profile_safe_update (supabase/schema.sql)
 // solo deja modificar a un admin. Mantener esta lista alineada con el trigger.
@@ -92,7 +92,7 @@ export function ProgramaTab({ data, onSave, isAdmin }) {
             disabled={!isAdmin}
           >
             <option value="">Selecciona...</option>
-            {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+            {ESTATUS.map(s => <option key={s} value={s}>{s}</option>)}
           </Select>
         </Field>
       </div>
