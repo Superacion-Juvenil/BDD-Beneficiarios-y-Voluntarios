@@ -47,6 +47,17 @@ export function enlaceWhatsApp(persona, mensaje) {
   return `https://wa.me/${num}?text=${encodeURIComponent(mensaje)}`;
 }
 
+/**
+ * Enlace que va directo a WhatsApp Web, saltándose la página intermedia de
+ * wa.me. En una computadora, wa.me intenta abrir la aplicación de escritorio
+ * y, si no está instalada, se queda en una pantalla que nunca llega al chat.
+ */
+export function enlaceWhatsAppWeb(persona, mensaje) {
+  const num = telefonoWhatsApp(persona?.telefono);
+  if (!num) return null;
+  return `https://web.whatsapp.com/send?phone=${num}&text=${encodeURIComponent(mensaje)}`;
+}
+
 export const PLANTILLA_POR_DEFECTO =
   'Hola {nombre} 👋 Te escribo de Superación Juvenil.\n\n' +
   'Estamos cerrando el ciclo y nos ayudaría muchísimo tu evaluación: ' +

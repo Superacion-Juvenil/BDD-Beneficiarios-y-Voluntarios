@@ -280,33 +280,38 @@ const browser = await chromium.launch();
     ],
   });
 
-  // WhatsApp se abriría en otra pestaña: la interceptamos para leer el enlace.
-  const abiertas = [];
-  ctx.on('page', p => abiertas.push(p.url()));
-  await page.addInitScript(() => {
-    window.__ABIERTAS__ = [];
-    window.open = url => { window.__ABIERTAS__.push(url); return null; };
-  });
+  // WhatsApp se abre con un enlace de verdad, no con window.open: así el
+  // bloqueo de ventanas emergentes no lo puede detener. Nada debe salir a
+  // internet durante la prueba.
+  await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, r => r.abort());
 
   await page.goto(`${BASE}/admin/mensajes`);
   await page.waitForSelector('text=Mensajes de seguimiento', { timeout: 15000 });
   check('El panel abre la pantalla de mensajes', true);
 
+  const anclaWhats = 'a:has-text("💬 WhatsApp")';
+  check('El botón es un enlace, no una ventana emergente',
+    (await page.locator(anclaWhats).first().evaluate(a => a.target)) === '_blank');
+
   // Sin nombre de quien envía, no debe dejar mandar.
-  await page.click('text=💬 WhatsApp');
-  await page.waitForTimeout(300);
+  await page.click(anclaWhats);
+  await page.waitForTimeout(400);
   check('Exige saber quién envía antes de mandar',
     await page.isVisible('text=escribe tu nombre arriba'));
-  const sinNombre = await page.evaluate(() => window.__ABIERTAS__.length);
-  check('No abrió WhatsApp sin saber quién envía', sinNombre === 0, `${sinNombre} aperturas`);
+  const sinNombre = await page.evaluate(() => window.__SJ_ESTADO__.contactos.length);
+  check('No registra nada sin saber quién envía', sinNombre === 0, `${sinNombre} en la bitácora`);
 
   await page.fill('input[placeholder="Tu nombre"]', 'Coordinadora 1');
   await page.waitForTimeout(200);
 
-  await page.click('text=💬 WhatsApp');
+  const url = await page.locator(anclaWhats).first().getAttribute('href');
+  const urlWeb = await page.locator('a:has-text("Web")').first().getAttribute('href');
+  check('Ofrece también WhatsApp Web directo',
+    (urlWeb || '').startsWith('https://web.whatsapp.com/send?phone=52'), (urlWeb || '').slice(0, 44));
+
+  await page.click(anclaWhats);
   await page.waitForTimeout(600);
 
-  const url = await page.evaluate(() => window.__ABIERTAS__[0] || '');
   check('Abre WhatsApp con lada de México', url.startsWith('https://wa.me/52'), url.slice(0, 32));
   check('El mensaje va precargado', url.includes('?text='));
   const texto = decodeURIComponent((url.split('?text=')[1] || ''));

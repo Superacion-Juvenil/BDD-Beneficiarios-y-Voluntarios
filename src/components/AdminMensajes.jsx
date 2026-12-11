@@ -4,7 +4,7 @@ import { EVALUACIONES } from '../evaluaciones';
 import { ENCUESTAS_DIRECTAS, slugDeEvaluacion } from '../lib/encuestasDirectas';
 import { destinatariosDeEncuesta } from '../lib/reports';
 import {
-  enlaceWhatsApp, armarMensaje, telefonoLegible, telefonoWhatsApp,
+  enlaceWhatsApp, enlaceWhatsAppWeb, armarMensaje, telefonoLegible, telefonoWhatsApp,
   primerNombre, PLANTILLA_POR_DEFECTO,
 } from '../lib/whatsapp';
 import { getAllUsers, updateUserData } from '../hooks/useUser';
@@ -19,6 +19,15 @@ const VERDE = '#059669';
 const CLAVE_QUIEN = 'sj_quien_envia';
 const CLAVE_PLANTILLA = 'sj_plantilla_mensaje';
 const POR_DEFECTO = Object.values(ENCUESTAS_DIRECTAS)[0] || EVALUACIONES[0]?.id;
+
+// Es un enlace de verdad, no un botón: un <a target="_blank"> nunca lo bloquea
+// el navegador, a diferencia de window.open con el bloqueo de emergentes.
+const estiloEnlaceBoton = {
+  display: 'inline-block', padding: '9px 16px', borderRadius: '8px',
+  border: `1.5px solid ${BRAND_COLOR}`, background: BRAND_COLOR, color: 'white',
+  fontSize: '0.85rem', fontWeight: 600, textDecoration: 'none',
+  cursor: 'pointer', whiteSpace: 'nowrap',
+};
 
 const selectStyle = {
   padding: '8px 10px', borderRadius: '8px', border: '1px solid #D1D5DB',
@@ -105,17 +114,13 @@ export function AdminMensajes() {
 
   const yaEscritos = pendientes.filter(u => contactos.has(u.uid)).length;
 
-  async function enviar(u) {
-    if (!quien.trim()) {
-      setAviso('Antes de empezar, escribe tu nombre arriba para que quede registrado quién mandó cada mensaje.');
-      return;
-    }
-    const mensaje = armarMensaje(plantilla, u, link);
-    const url = enlaceWhatsApp(u, mensaje);
-    if (!url) return;
-    // La ventana se abre en el mismo gesto del clic; si se abriera después de
-    // esperar al servidor, el navegador la bloquearía.
-    window.open(url, '_blank', 'noopener,noreferrer');
+  /**
+   * Registra el envío. Ya no abre la ventana: eso lo hace un enlace normal,
+   * porque `window.open` lo bloquea el navegador cuando la persona tiene
+   * activado el bloqueo de ventanas emergentes, y entonces no pasa nada al
+   * dar clic.
+   */
+  async function marcarEnviado(u) {
     setOcupado(u.uid);
     try {
       const fila = await registrarContacto({ profileId: u.uid, campana, enviadoPor: quien.trim() });
@@ -125,6 +130,25 @@ export function AdminMensajes() {
       setAviso(`Se abrió WhatsApp pero no se pudo registrar el envío a ${primerNombre(u)}: ${e.message}. Márcalo de nuevo cuando vuelva la conexión.`);
     } finally {
       setOcupado(null);
+    }
+  }
+
+  /** Sin nombre de quien envía no se manda nada: el enlace no navega. */
+  function alIntentarEnviar(e, u) {
+    if (!quien.trim()) {
+      e.preventDefault();
+      setAviso('Antes de empezar, escribe tu nombre arriba para que quede registrado quién mandó cada mensaje.');
+      return;
+    }
+    marcarEnviado(u);
+  }
+
+  async function copiarMensaje(u) {
+    try {
+      await navigator.clipboard.writeText(armarMensaje(plantilla, u, link));
+      setAviso(`Mensaje de ${primerNombre(u)} copiado. Pégalo en WhatsApp.`);
+    } catch {
+      setAviso('El navegador no dejó copiar. Abre «Ver y editar» y copia el texto de ahí.');
     }
   }
 
@@ -245,6 +269,20 @@ export function AdminMensajes() {
         )}
       </div>
 
+      {/* Ayuda cuando no se abre WhatsApp */}
+      {pendientes.length > 0 && (
+        <div style={{
+          background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '10px',
+          padding: '12px 16px', marginBottom: '12px', fontSize: '0.82rem', color: '#1E40AF', lineHeight: 1.55,
+        }}>
+          <strong>¿No se abre WhatsApp al dar clic?</strong> Desde una computadora usa el
+          botón <strong>Web</strong>, que entra directo a WhatsApp Web (hay que tener la
+          sesión abierta ahí). Desde el celular usa <strong>💬 WhatsApp</strong>. Si aun
+          así no abre, el navegador está bloqueando las ventanas nuevas: permítelas para
+          este sitio, o usa <strong>copiar</strong> y pega el mensaje a mano.
+        </div>
+      )}
+
       {/* Lista */}
       {pendientes.length === 0 ? (
         <Alert type="success">
@@ -276,9 +314,12 @@ export function AdminMensajes() {
                       style={{ background: 'none', border: 'none', color: '#6B7280', cursor: 'pointer', fontSize: '0.78rem', textDecoration: 'underline' }}>
                       deshacer
                     </button>
-                    <Button variant="ghost" onClick={() => enviar(u)} disabled={ocupado === u.uid}>
+                    <a href={enlaceWhatsApp(u, armarMensaje(plantilla, u, link)) || undefined}
+                       target="_blank" rel="noopener noreferrer"
+                       onClick={e => alIntentarEnviar(e, u)}
+                       style={{ ...estiloEnlaceBoton, background: 'white', color: BRAND_COLOR }}>
                       Escribir otra vez
-                    </Button>
+                    </a>
                   </div>
                 ) : (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -288,9 +329,23 @@ export function AdminMensajes() {
                       title={DESCRIPCION_ESTATUS[POR_REVISAR]}
                       style={{ background: 'none', border: 'none', color: '#6B7280', cursor: 'pointer', fontSize: '0.78rem', textDecoration: 'underline' }}
                     >por revisar</button>
-                    <Button onClick={() => enviar(u)} disabled={ocupado === u.uid}>
-                      {ocupado === u.uid ? 'Abriendo…' : '💬 WhatsApp'}
-                    </Button>
+                    <button
+                      onClick={() => copiarMensaje(u)}
+                      style={{ background: 'none', border: 'none', color: '#6B7280', cursor: 'pointer', fontSize: '0.78rem', textDecoration: 'underline' }}
+                    >copiar</button>
+                    <a href={enlaceWhatsAppWeb(u, armarMensaje(plantilla, u, link)) || undefined}
+                       target="_blank" rel="noopener noreferrer"
+                       onClick={e => alIntentarEnviar(e, u)}
+                       title="Abre WhatsApp Web directo, sin pasar por la pantalla intermedia"
+                       style={{ ...estiloEnlaceBoton, background: 'white', color: BRAND_COLOR, fontSize: '0.78rem', padding: '7px 10px' }}>
+                      Web
+                    </a>
+                    <a href={enlaceWhatsApp(u, armarMensaje(plantilla, u, link)) || undefined}
+                       target="_blank" rel="noopener noreferrer"
+                       onClick={e => alIntentarEnviar(e, u)}
+                       style={estiloEnlaceBoton}>
+                      💬 WhatsApp
+                    </a>
                   </div>
                 )}
               </div>
