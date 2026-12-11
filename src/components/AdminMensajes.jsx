@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { AdminLayout } from './AdminLayout';
 import { EVALUACIONES } from '../evaluaciones';
 import { ENCUESTAS_DIRECTAS, slugDeEvaluacion } from '../lib/encuestasDirectas';
@@ -72,6 +72,11 @@ export function AdminMensajes() {
   const [plantilla, setPlantilla] = useState(() => leerLocal(CLAVE_PLANTILLA, PLANTILLA_POR_DEFECTO));
   const [editandoPlantilla, setEditandoPlantilla] = useState(false);
   const [ocupado, setOcupado] = useState(null);
+  const campoNombre = useRef(null);
+
+  // Sin nombre no se puede enviar. Es la razón más común de que el botón
+  // «no haga nada», así que tiene que verse en el renglón, no sólo arriba.
+  const faltaNombre = !quien.trim();
 
   useEffect(() => {
     getAllUsers().then(setUsers).catch(e => setError(e.message)).finally(() => setLoading(false));
@@ -135,9 +140,11 @@ export function AdminMensajes() {
 
   /** Sin nombre de quien envía no se manda nada: el enlace no navega. */
   function alIntentarEnviar(e, u) {
-    if (!quien.trim()) {
+    if (faltaNombre) {
       e.preventDefault();
-      setAviso('Antes de empezar, escribe tu nombre arriba para que quede registrado quién mandó cada mensaje.');
+      setAviso('Escribe tu nombre arriba para poder enviar: así queda registrado quién mandó cada mensaje.');
+      campoNombre.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      campoNombre.current?.focus();
       return;
     }
     marcarEnviado(u);
@@ -195,15 +202,17 @@ export function AdminMensajes() {
 
       {/* Quién está enviando */}
       <div style={{
-        background: quien.trim() ? '#F9FAFB' : '#FEF9C3',
-        border: `1px solid ${quien.trim() ? '#E5E7EB' : '#FDE68A'}`,
+        background: faltaNombre ? '#FEF3C7' : '#F9FAFB',
+        border: `${faltaNombre ? '2px' : '1px'} solid ${faltaNombre ? '#D97706' : '#E5E7EB'}`,
         borderRadius: '10px', padding: '12px 16px', marginBottom: '16px',
         display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap',
       }}>
-        <label style={{ fontSize: '0.84rem', color: '#374151', fontWeight: 600 }}>
-          ¿Quién está enviando?
+        <label htmlFor="quien-envia" style={{ fontSize: '0.84rem', color: faltaNombre ? '#92400E' : '#374151', fontWeight: 700 }}>
+          {faltaNombre ? '⚠ Escribe tu nombre para poder enviar' : '¿Quién está enviando?'}
         </label>
         <input
+          id="quien-envia"
+          ref={campoNombre}
           value={quien}
           onChange={e => { setQuien(e.target.value); guardarLocal(CLAVE_QUIEN, e.target.value); }}
           placeholder="Tu nombre"
@@ -268,6 +277,21 @@ export function AdminMensajes() {
           </>
         )}
       </div>
+
+      {/* Lo primero que hay que resolver si no se puede enviar */}
+      {faltaNombre && pendientes.length > 0 && (
+        <div role="alert" style={{
+          background: '#FEF3C7', border: '2px solid #D97706', borderRadius: '10px',
+          padding: '12px 16px', marginBottom: '12px', fontSize: '0.85rem', color: '#92400E',
+        }}>
+          <strong>Los botones están desactivados porque falta tu nombre.</strong>{' '}
+          Escríbelo en el recuadro de arriba y se habilitan.{' '}
+          <button
+            onClick={() => { campoNombre.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); campoNombre.current?.focus(); }}
+            style={{ background: 'none', border: 'none', color: '#92400E', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 700, textDecoration: 'underline', padding: 0 }}
+          >Ir al recuadro</button>
+        </div>
+      )}
 
       {/* Ayuda cuando no se abre WhatsApp */}
       {pendientes.length > 0 && (
@@ -336,14 +360,27 @@ export function AdminMensajes() {
                     <a href={enlaceWhatsAppWeb(u, armarMensaje(plantilla, u, link)) || undefined}
                        target="_blank" rel="noopener noreferrer"
                        onClick={e => alIntentarEnviar(e, u)}
-                       title="Abre WhatsApp Web directo, sin pasar por la pantalla intermedia"
-                       style={{ ...estiloEnlaceBoton, background: 'white', color: BRAND_COLOR, fontSize: '0.78rem', padding: '7px 10px' }}>
+                       title={faltaNombre
+                         ? 'Escribe tu nombre arriba para poder enviar'
+                         : 'Abre WhatsApp Web directo, sin pasar por la pantalla intermedia'}
+                       style={{
+                         ...estiloEnlaceBoton, fontSize: '0.78rem', padding: '7px 10px',
+                         background: 'white',
+                         color: faltaNombre ? '#9CA3AF' : BRAND_COLOR,
+                         borderColor: faltaNombre ? '#D1D5DB' : BRAND_COLOR,
+                       }}>
                       Web
                     </a>
                     <a href={enlaceWhatsApp(u, armarMensaje(plantilla, u, link)) || undefined}
                        target="_blank" rel="noopener noreferrer"
                        onClick={e => alIntentarEnviar(e, u)}
-                       style={estiloEnlaceBoton}>
+                       title={faltaNombre ? 'Escribe tu nombre arriba para poder enviar' : undefined}
+                       style={{
+                         ...estiloEnlaceBoton,
+                         background: faltaNombre ? '#E5E7EB' : BRAND_COLOR,
+                         color: faltaNombre ? '#6B7280' : 'white',
+                         borderColor: faltaNombre ? '#D1D5DB' : BRAND_COLOR,
+                       }}>
                       💬 WhatsApp
                     </a>
                   </div>

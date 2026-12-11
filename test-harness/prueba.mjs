@@ -293,11 +293,18 @@ const browser = await chromium.launch();
   check('El botón es un enlace, no una ventana emergente',
     (await page.locator(anclaWhats).first().evaluate(a => a.target)) === '_blank');
 
-  // Sin nombre de quien envía, no debe dejar mandar.
+  // Sin nombre de quien envía, no debe dejar mandar, y tiene que verse por qué.
+  check('Avisa en la lista que falta el nombre',
+    await page.isVisible('text=Los botones están desactivados porque falta tu nombre'));
+  check('El botón se ve apagado mientras falta el nombre',
+    (await page.locator(anclaWhats).first().getAttribute('title')) === 'Escribe tu nombre arriba para poder enviar');
+
   await page.click(anclaWhats);
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(600);
   check('Exige saber quién envía antes de mandar',
-    await page.isVisible('text=escribe tu nombre arriba'));
+    await page.isVisible('text=Escribe tu nombre arriba para poder enviar'));
+  check('Lleva el cursor al campo del nombre',
+    await page.evaluate(() => document.activeElement?.id === 'quien-envia'));
   const sinNombre = await page.evaluate(() => window.__SJ_ESTADO__.contactos.length);
   check('No registra nada sin saber quién envía', sinNombre === 0, `${sinNombre} en la bitácora`);
 
